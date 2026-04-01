@@ -5,6 +5,14 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: ["services/**/*.ts"],
+    languageOptions: {
+      globals: {
+        Bun: "readonly",
+      },
+    },
+  },
   globalIgnores([
     ".next/**",
     "out/**",
