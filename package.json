@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "bun --bun next dev --webpack",
+    "build": "bun --bun next build --webpack",
+    "start": "bun --bun next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "hub": "bun run services/notification-hub/index.ts"

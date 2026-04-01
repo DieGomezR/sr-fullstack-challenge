@@ -1,5 +1,5 @@
-node_modules
-.next
 .git
+.next
+node_modules
 npm-debug.log
 data

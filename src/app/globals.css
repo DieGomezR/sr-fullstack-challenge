@@ -5,6 +5,13 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --font-sans:
+    "Segoe UI", "Inter", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --font-space-grotesk:
+    "Avenir Next", "Segoe UI", "Trebuchet MS", "Helvetica Neue", sans-serif;
+  --font-ibm-plex-mono:
+    "Cascadia Mono", "SFMono-Regular", "JetBrains Mono", Consolas,
+    "Liberation Mono", monospace;
   --background: oklch(0.19 0.016 258);
   --foreground: oklch(0.97 0.008 258);
   --card: oklch(0.24 0.018 258 / 0.9);
@@ -167,6 +174,17 @@
   ::selection {
     background: rgba(249, 115, 22, 0.32);
     color: #fff7ed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
