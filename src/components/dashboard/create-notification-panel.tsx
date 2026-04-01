@@ -1,76 +1,149 @@
-import type {
-  NotificationInput,
-  NotificationPriority,
-} from "@/lib/contracts";
+import type { FormEvent } from "react";
+
+import { Loader2, SendHorizonal } from "lucide-react";
+
+import { SectionCardHeader } from "@/components/dashboard/presentation";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import type { NotificationInput, NotificationPriority } from "@/lib/contracts";
 
 type CreateNotificationPanelProps = {
   formState: NotificationInput;
-  submitError: string | null;
   isSubmitting: boolean;
-  onSubmit: React.FormEventHandler<HTMLFormElement>;
-  onChange: (patch: Partial<NotificationInput>) => void;
+  onFieldChange: (field: "channel" | "title" | "message", value: string) => void;
+  onPriorityChange: (value: NotificationPriority) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  submitError: string | null;
 };
 
 export function CreateNotificationPanel({
   formState,
-  submitError,
   isSubmitting,
+  onFieldChange,
+  onPriorityChange,
   onSubmit,
-  onChange,
+  submitError,
 }: CreateNotificationPanelProps) {
   return (
-    <section className="rounded-[28px] border border-white/10 bg-[var(--surface)] p-5">
-      <h2 className="text-lg font-medium text-white">Create notification</h2>
-
-      <form className="mt-5 space-y-4" onSubmit={onSubmit}>
-        <input
-          name="channel"
-          value={formState.channel}
-          onChange={(event) => onChange({ channel: event.target.value })}
-          placeholder="warehouse-east"
-          className="h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-white outline-none"
-        />
-        <input
-          name="title"
-          value={formState.title}
-          onChange={(event) => onChange({ title: event.target.value })}
-          placeholder="Package delayed"
-          className="h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-white outline-none"
-        />
-        <textarea
-          name="message"
-          value={formState.message}
-          onChange={(event) => onChange({ message: event.target.value })}
-          placeholder="Describe the operational event"
-          className="min-h-28 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-white outline-none"
-        />
-        <select
-          value={formState.priority}
-          onChange={(event) =>
-            onChange({ priority: event.target.value as NotificationPriority })
-          }
-          className="h-11 w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-white outline-none"
-        >
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="critical">Critical</option>
-        </select>
-
-        {submitError ? (
-          <div className="rounded-2xl border border-rose-400/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
-            {submitError}
+    <Card className="ops-card py-0">
+      <SectionCardHeader
+        icon={SendHorizonal}
+        title="Create Notification"
+        description="Test the REST + WebSocket flow."
+      />
+      <CardContent className="pt-5 pb-6">
+        <form className="space-y-4" onSubmit={onSubmit}>
+          <div className="space-y-2">
+            <label
+              htmlFor="create-channel"
+              className="mono text-[0.68rem] uppercase tracking-[0.24em] text-slate-400"
+            >
+              Channel
+            </label>
+            <Input
+              id="create-channel"
+              name="channel"
+              value={formState.channel}
+              onChange={(event) => onFieldChange("channel", event.target.value)}
+              placeholder="warehouse-east"
+              className="h-11 border-white/10 bg-white/[0.04] text-white placeholder:text-slate-500"
+            />
           </div>
-        ) : null}
+          <div className="space-y-2">
+            <label
+              htmlFor="create-title"
+              className="mono text-[0.68rem] uppercase tracking-[0.24em] text-slate-400"
+            >
+              Title
+            </label>
+            <Input
+              id="create-title"
+              name="title"
+              value={formState.title}
+              onChange={(event) => onFieldChange("title", event.target.value)}
+              placeholder="Package delayed"
+              className="h-11 border-white/10 bg-white/[0.04] text-white placeholder:text-slate-500"
+            />
+          </div>
+          <div className="space-y-2">
+            <label
+              htmlFor="create-message"
+              className="mono text-[0.68rem] uppercase tracking-[0.24em] text-slate-400"
+            >
+              Message
+            </label>
+            <Textarea
+              id="create-message"
+              name="message"
+              value={formState.message}
+              onChange={(event) => onFieldChange("message", event.target.value)}
+              placeholder="Describe the operational event"
+              className="min-h-28 border-white/10 bg-white/[0.04] text-white placeholder:text-slate-500"
+            />
+          </div>
+          <div className="space-y-2">
+            <label
+              htmlFor="create-priority"
+              className="mono text-[0.68rem] uppercase tracking-[0.24em] text-slate-400"
+            >
+              Priority
+            </label>
+            <Select
+              value={formState.priority}
+              onValueChange={(value) => onPriorityChange(value as NotificationPriority)}
+            >
+              <SelectTrigger
+                id="create-priority"
+                className="h-11 w-full border-white/10 bg-white/[0.04] text-white"
+              >
+                <SelectValue placeholder="Priority" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="low">Low</SelectItem>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="high">High</SelectItem>
+                <SelectItem value="critical">Critical</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="h-11 w-full rounded-2xl bg-orange-400 px-4 font-medium text-slate-950 transition hover:bg-orange-300 disabled:cursor-not-allowed disabled:opacity-70"
-        >
-          {isSubmitting ? "Creating..." : "Create notification"}
-        </button>
-      </form>
-    </section>
+          {submitError ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-400/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-100"
+            >
+              {submitError}
+            </div>
+          ) : null}
+
+          <Button
+            type="submit"
+            className="h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Sending event
+              </>
+            ) : (
+              <>
+                <SendHorizonal className="size-4" />
+                Create notification
+              </>
+            )}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }

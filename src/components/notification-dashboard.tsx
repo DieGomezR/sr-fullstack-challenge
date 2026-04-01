@@ -2,6 +2,7 @@
 
 import {
   type FormEvent,
+  startTransition,
   useDeferredValue,
   useEffect,
   useEffectEvent,
@@ -9,33 +10,43 @@ import {
   useState,
   useTransition,
 } from "react";
+import { toast } from "sonner";
 
 import {
-  ALL_CHANNELS_TOPIC,
-  notificationEventSchema,
-  type ApiResponse,
-  type NotificationRecord,
-} from "@/lib/contracts";
+  defaultFilters,
+  defaultNotificationFormState,
+} from "@/components/dashboard/config";
 import { CreateNotificationPanel } from "@/components/dashboard/create-notification-panel";
 import { FiltersPanel } from "@/components/dashboard/filters-panel";
-import { HeroOverview } from "@/components/dashboard/hero-overview";
+import { DashboardHero } from "@/components/dashboard/hero-overview";
+import { MetricStrip } from "@/components/dashboard/metric-strip";
 import { OperationsSurface } from "@/components/dashboard/operations-surface";
 import type {
   ConnectionState,
   DashboardFilters,
 } from "@/components/dashboard/types";
 import {
-  defaultFilters,
-  defaultFormState,
+  buildVisibleNotificationSummary,
+  formatChannel,
   loadDashboard,
+  matchesFilters,
   parseErrorMessage,
+  sortChannels,
+  upsertChannel,
 } from "@/components/dashboard/utils";
+import {
+  ALL_CHANNELS_TOPIC,
+  notificationEventSchema,
+  type ApiResponse,
+  type ChannelSummary,
+  type NotificationInput,
+  type NotificationPriority,
+  type NotificationRecord,
+} from "@/lib/contracts";
 
 export function NotificationDashboard() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
-  const [channels, setChannels] = useState<
-    Awaited<ReturnType<typeof loadDashboard>>["channels"]
-  >([]);
+  const [channels, setChannels] = useState<ChannelSummary[]>([]);
   const [filters, setFilters] = useState<DashboardFilters>(defaultFilters);
   const [searchTerm, setSearchTerm] = useState("");
   const [connectionState, setConnectionState] =
@@ -44,7 +55,9 @@ export function NotificationDashboard() {
   const [dataError, setDataError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formState, setFormState] = useState(defaultFormState);
+  const [formState, setFormState] = useState<NotificationInput>(
+    defaultNotificationFormState
+  );
   const [isFilterPending, startFilterTransition] = useTransition();
 
   const deferredSearch = useDeferredValue(searchTerm);
@@ -54,7 +67,49 @@ export function NotificationDashboard() {
   const reconnectAttemptRef = useRef(0);
   const activeSubscriptionRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
+  const seenNotificationIdsRef = useRef<Set<number>>(new Set());
   const websocketUrl = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:4001/ws";
+
+  function rememberNotificationId(id: number) {
+    const seenNotificationIds = seenNotificationIdsRef.current;
+
+    if (seenNotificationIds.has(id)) {
+      return false;
+    }
+
+    seenNotificationIds.add(id);
+
+    while (seenNotificationIds.size > 500) {
+      const oldestId = seenNotificationIds.values().next().value;
+
+      if (oldestId === undefined) {
+        break;
+      }
+
+      seenNotificationIds.delete(oldestId);
+    }
+
+    return true;
+  }
+
+  function mergeNotificationIntoState(notification: NotificationRecord) {
+    if (!rememberNotificationId(notification.id)) {
+      return;
+    }
+
+    setChannels((current) => upsertChannel(current, notification));
+
+    if (!matchesFilters(notification, filtersRef.current)) {
+      return;
+    }
+
+    setNotifications((current) =>
+      [notification, ...current.filter((item) => item.id !== notification.id)].slice(
+        0,
+        90
+      )
+    );
+  }
 
   async function performRefresh(nextFilters: DashboardFilters = filtersRef.current) {
     const requestId = ++requestIdRef.current;
@@ -68,6 +123,10 @@ export function NotificationDashboard() {
         return;
       }
 
+      for (const notification of data.notifications) {
+        rememberNotificationId(notification.id);
+      }
+
       setNotifications(data.notifications);
       setChannels(data.channels);
     } catch (error) {
@@ -76,7 +135,7 @@ export function NotificationDashboard() {
       }
 
       setDataError(
-        error instanceof Error ? error.message : "Unable to load dashboard data."
+        error instanceof Error ? error.message : "Unable to load the dashboard."
       );
     } finally {
       if (requestId === requestIdRef.current) {
@@ -128,26 +187,7 @@ export function NotificationDashboard() {
 
     const notification = event.data.data;
 
-    if (
-      filtersRef.current.channel !== ALL_CHANNELS_TOPIC &&
-      notification.channel !== filtersRef.current.channel
-    ) {
-      return;
-    }
-
-    if (
-      filtersRef.current.priority !== "all" &&
-      notification.priority !== filtersRef.current.priority
-    ) {
-      return;
-    }
-
-    setNotifications((current) =>
-      [notification, ...current.filter((item) => item.id !== notification.id)].slice(
-        0,
-        60
-      )
-    );
+    mergeNotificationIntoState(notification);
   });
 
   useEffect(() => {
@@ -222,6 +262,34 @@ export function NotificationDashboard() {
     });
   }
 
+  function clearFilters() {
+    startTransition(() => {
+      setFilters(defaultFilters);
+      setSearchTerm("");
+    });
+  }
+
+  function setLast24Hours() {
+    const now = new Date();
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    patchFilters({
+      from: yesterday.toISOString().slice(0, 16),
+      to: now.toISOString().slice(0, 16),
+    });
+  }
+
+  function updateFormField(
+    field: "channel" | "title" | "message",
+    value: string
+  ) {
+    setFormState((current) => ({ ...current, [field]: value }));
+  }
+
+  function updatePriority(priority: NotificationPriority) {
+    setFormState((current) => ({ ...current, priority }));
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSubmitting(true);
@@ -236,69 +304,91 @@ export function NotificationDashboard() {
       const payload = (await response.json()) as ApiResponse<NotificationRecord>;
 
       if (!response.ok || !payload.success) {
-        throw new Error(parseErrorMessage(payload, "Unable to create notification."));
+        throw new Error(parseErrorMessage(payload, "Unable to create the notification."));
       }
 
+      toast.success("Notification created", {
+        description: `${payload.data.title} in ${formatChannel(payload.data.channel)}.`,
+      });
+
+      mergeNotificationIntoState(payload.data);
       setFormState((current) => ({ ...current, title: "", message: "" }));
-      await performRefresh();
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : "Unable to create notification."
-      );
+      const message =
+        error instanceof Error ? error.message : "Unable to create the notification.";
+
+      setSubmitError(message);
+      toast.error("Unable to create notification", { description: message });
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  const visibleNotifications = notifications.filter((notification) => {
-    const term = deferredSearch.trim().toLowerCase();
-
-    if (!term) {
-      return true;
-    }
-
-    return [notification.channel, notification.title, notification.message]
-      .join(" ")
-      .toLowerCase()
-      .includes(term);
-  });
+  const { visibleNotifications, counts, totalVisible } =
+    buildVisibleNotificationSummary(notifications, deferredSearch);
+  const criticalRatio = totalVisible
+    ? Math.round((counts.critical / totalVisible) * 100)
+    : 0;
+  const sortedChannels = sortChannels(channels);
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
-      <HeroOverview connectionState={connectionState} />
+    <main
+      id="main-content"
+      aria-busy={loading}
+      className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8"
+    >
+      <p className="sr-only" aria-live="polite">
+        Dashboard status: {loading ? "loading data" : "data updated"}. Connection{" "}
+        {connectionState}. {totalVisible} visible events.
+      </p>
+      <DashboardHero
+        connectionState={connectionState}
+        loading={loading}
+        onLast24Hours={setLast24Hours}
+        onRefresh={() => void performRefresh()}
+        websocketUrl={websocketUrl}
+      />
 
-      <section className="grid gap-6 xl:grid-cols-[340px,minmax(0,1fr)]">
-        <aside className="space-y-6">
+      <MetricStrip
+        channelCount={channels.length}
+        criticalCount={counts.critical}
+        criticalRatio={criticalRatio}
+        focusChannel={filters.channel}
+        latestNotificationAt={notifications[0]?.timestamp}
+        searchTerm={deferredSearch}
+        totalVisible={totalVisible}
+      />
+
+      <section className="grid gap-5 xl:grid-cols-[380px,minmax(0,1fr)]">
+        <div className="space-y-5">
           <FiltersPanel
-            channels={channels}
             filters={filters}
+            isBusy={isFilterPending || loading}
+            onClear={clearFilters}
+            onPatchFilters={patchFilters}
+            onSearchTermChange={setSearchTerm}
+            onSetLast24Hours={setLast24Hours}
             searchTerm={searchTerm}
-            loading={loading}
-            isFilterPending={isFilterPending}
-            onSearchChange={setSearchTerm}
-            onFilterChange={patchFilters}
+            sortedChannels={sortedChannels}
           />
 
           <CreateNotificationPanel
             formState={formState}
-            submitError={submitError}
             isSubmitting={isSubmitting}
+            onFieldChange={updateFormField}
+            onPriorityChange={updatePriority}
             onSubmit={handleSubmit}
-            onChange={(patch) =>
-              setFormState((current) => ({
-                ...current,
-                ...patch,
-              }))
-            }
+            submitError={submitError}
           />
-        </aside>
+        </div>
 
         <OperationsSurface
-          channels={channels}
-          visibleNotifications={visibleNotifications}
-          loading={loading}
           dataError={dataError}
-          onRefresh={() => void performRefresh()}
+          loading={loading}
+          onSelectChannel={(channel) => patchFilters({ channel })}
+          sortedChannels={sortedChannels}
+          totalVisible={totalVisible}
+          visibleNotifications={visibleNotifications}
         />
       </section>
     </main>
